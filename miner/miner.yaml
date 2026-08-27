@@ -1,4 +1,4 @@
-# Field Integrity Weather — Telegraph miner integration
+# Field Integrity Weather - Telegraph miner integration
 #
 # Serves the canonical WEATHER_CHECK and WEATHER_FORECAST intents from a small
 # normalization service that wraps Open-Meteo.
@@ -7,7 +7,7 @@
 # has no HTTP response transform. `param_map` renames incoming query params,
 # `on_chain.transform` applies only to ERC-8183 callbacks, and `output_schema`
 # merely describes a body. So a direct wrap would hand the conversion layer
-# Open-Meteo's raw shape — `current.temperature_2m`, one unit, no place name,
+# Open-Meteo's raw shape - `current.temperature_2m`, one unit, no place name,
 # no derived 24h window. The live epoch-283 records show that shape scoring
 # near zero. See docs/miner.md for the evidence.
 #
@@ -27,7 +27,7 @@ description: >
   Weather checks for a latitude/longitude, normalized for machine reading.
   One call returns present conditions in plain words, temperature and apparent
   ("feels like") temperature, today's high and low, the next-24h range, the
-  chance of precipitation, and — only when asked — a bounded hourly series.
+  chance of precipitation, and - only when asked - a bounded hourly series.
   Every temperature is given in both Celsius and Fahrenheit, and the resolved
   IANA timezone anchors the reading to a place. Backed by Open-Meteo.
 
@@ -39,7 +39,7 @@ docs:
   repository: https://github.com/Venugopal1807/Telegraph
 
 # cache_ttl_sec is load-bearing, not tuning. Validators spot-check roughly
-# every 20 seconds — about 4,320 upstream calls/day before any real traffic,
+# every 20 seconds - about 4,320 upstream calls/day before any real traffic,
 # against a free-tier ceiling below 10,000/day. Open-Meteo refreshes on a
 # ~15-minute cadence, so a 5-minute cache costs no accuracy.
 rate_limit_per_sec: 5
@@ -77,7 +77,7 @@ endpoints:
       WEATHER_FORECAST. Required: latitude and longitude in decimal degrees.
       The response always carries present conditions, temperature, apparent
       temperature, today's high and low, the next-24h high and low, and the
-      maximum chance of precipitation — each temperature in both Celsius
+      maximum chance of precipitation - each temperature in both Celsius
       (`*_c`) and Fahrenheit (`*_f`). Pass the optional `hours` parameter
       (1-24) only when an hourly series is explicitly requested; it is omitted
       otherwise to keep the payload small.
@@ -151,7 +151,7 @@ semantics:
   signal_mapping:
     # Points at the primary scored quantity rather than the conditions string.
     # Observed converted_answer values include fields from across the whole
-    # body, so the conversion layer appears to read more than this one field —
+    # body, so the conversion layer appears to read more than this one field -
     # but that is UNVERIFIED, and if it ever reads only this, a temperature is
     # more useful than a weather word.
     label_field: temperature_c

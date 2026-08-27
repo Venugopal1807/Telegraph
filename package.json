@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "miner:serve": "tsx miner/service/src/server.ts",
-    "miner:eval": "tsx investigation/eval-harness.ts"
+    "miner:eval": "tsx investigation/eval-harness.ts",
+    "miner:regcheck": "tsx miner/tools/registration-check.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
@@ -23,6 +24,7 @@
     "vitest": "^4.1.11"
   },
   "dependencies": {
+    "ethers": "^6.17.0",
     "yaml": "^2.6.1"
   }
 }

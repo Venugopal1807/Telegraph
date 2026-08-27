@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { parse } from "yaml";
 import { validateMinerDocument } from "../miner/tools/schema.js";
-import { sha256Hex } from "../miner/tools/hash.js";
+import { sha256Hex, cidV1Raw } from "../miner/tools/hash.js";
 import { resolveFromRepo, DEFAULT_YAML_PATH } from "../miner/tools/paths.js";
 
 /** A minimal document that satisfies every documented requirement. */
@@ -236,5 +236,20 @@ describe("official reference YAMLs vs the documented schema", () => {
     const doc = parse(readFileSync(`${dir}/demo-miner.yaml`, "utf8"));
     const { errors } = validateMinerDocument(doc);
     expect(errors.join()).toMatch(/supported_intents/);
+  });
+});
+
+describe("IPFS CID computation", () => {
+  // Verified against published IPFS vectors — the CID we quote at registration
+  // must be right, because a wrong one means hosting the wrong bytes.
+  it.each([
+    ["empty file", "", "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku"],
+    ["hello world", "hello world", "bafkreifzjut3te2nhyekklss27nh3k72ysco7y32koao5eei66wof36n5e"],
+  ])("matches the known CIDv1/raw/sha2-256 vector for %s", (_n, input, expected) => {
+    expect(cidV1Raw(Buffer.from(input))).toBe(expected);
+  });
+
+  it("produces a bafkrei… CID for the miner YAML", () => {
+    expect(cidV1Raw(readFileSync(resolveFromRepo(DEFAULT_YAML_PATH)))).toMatch(/^bafkrei[a-z2-7]{52}$/);
   });
 });
