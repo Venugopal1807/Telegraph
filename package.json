@@ -12,7 +12,9 @@
     "miner:preflight": "tsx miner/tools/preflight.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "miner:serve": "tsx miner/service/src/server.ts",
+    "miner:eval": "tsx investigation/eval-harness.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

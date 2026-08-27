@@ -9,55 +9,65 @@ milestone requiring explicit human approval.
 
 ---
 
-## Design intent
+## Architecture
 
-Smallest legitimate miner that is genuinely operational. **Minimum code, maximum
-protocol compatibility.**
+```
+Telegraph node → miner/service (normalization) → Open-Meteo
+```
 
-There is **no backend service**. The YAML wraps Open-Meteo declaratively. A
-service would add a second component that can fail — and a failing miner is not
-merely offline, it accrues failed spot checks toward a Routing Revocation.
+**The service is not optional, and that is a finding rather than a preference.**
+The YAML Miner Standard has **no HTTP response transform**: `param_map` renames
+incoming query params, `on_chain.transform` applies only to ERC-8183 callbacks,
+and `output_schema` merely *describes* a body. A direct Open-Meteo wrap
+therefore hands the conversion layer Open-Meteo's raw shape, and three things
+the evidence calls for become impossible:
+
+1. **Field names.** Open-Meteo returns `current.temperature_2m`, not `temperature_c`.
+2. **Dual units.** `temperature_unit` selects *one* unit per call; C and F together cannot be had.
+3. **Derived values.** `forecast_24h_high/low` are a min/max over an hourly window — that is computation, not configuration.
+
+This reverses the earlier "no backend service" stance, and the reversal is
+load-bearing: it converts a config file into a deployment we must keep alive.
+See **Risks** for what that costs.
 
 | Property | Value |
 |---|---|
-| File | `miner/miner.yaml` |
+| YAML | `miner/miner.yaml` |
+| Service | `miner/service/` — Node 20+, no runtime dependencies |
 | Slug | `field-integrity-weather` |
 | Numeric ID | `7317` — **[UNVERIFIED]** availability |
 | Upstream | `https://api.open-meteo.com` (no API key) |
 | Intents | `WEATHER_CHECK`, `WEATHER_FORECAST` |
 | Floor price | `0.01` USDC (network minimum) |
-| Auth | none — block omitted entirely |
+| Endpoint | `GET /v1/weather-check?latitude=&longitude=[&hours=]` |
+| Payload | ~558 bytes without an hourly series |
 
-### Endpoints
+### Response contract
 
-| Telegraph path | Upstream | Intent | Key params |
-|---|---|---|---|
-| `/current` | `GET /v1/forecast` | `WEATHER_CHECK` | `latitude`, `longitude`, `current=` |
-| `/forecast` | `GET /v1/forecast` | `WEATHER_FORECAST` | `latitude`, `longitude`, `daily=`, `forecast_days` |
+```json
+{
+  "location": { "latitude": 35.68, "longitude": 139.65,
+                "timezone": "Asia/Tokyo", "local_time": "2026-08-26T22:00" },
+  "conditions": "Partly cloudy",
+  "temperature_c": 30.9,  "temperature_f": 87.6,
+  "feels_like_c": 38.9,   "feels_like_f": 102,
+  "relative_humidity_pct": 83, "wind_speed_kmh": 11.2,
+  "today_high_c": 30.6,   "today_high_f": 87.1,
+  "today_low_c": 25,      "today_low_f": 77,
+  "forecast_24h_high_c": 31, "forecast_24h_high_f": 87.8,
+  "forecast_24h_low_c": 25,  "forecast_24h_low_f": 77,
+  "precipitation_probability_max_pct": 64,
+  "source": "Open-Meteo",
+  "attribution": "Weather data by Open-Meteo.com, CC BY 4.0"
+}
+```
 
-Both share an upstream path and differ by which variable-list parameter they
-carry — the same structure the official example uses.
+`hourly_temperature` appears only when `hours` is passed, capped at 24 entries.
 
-### Schema choices worth knowing
-
-- **No `intents:` or `params:` inside `endpoints[]`.** The official
-  `example-miner.yaml` uses both; the documented schema forbids both. We use the
-  intersection that is valid under either reading. See research §8.
-- **`id` and `slug` are deliberately not `900`/`901`.** Those are the public
-  example values and are likely already claimed by other entrants; a clash is a
-  terminal rejection.
-- **`cache_ttl_sec: 300` is load-bearing, not tuning.** Spot checks fire roughly
-  every 20 seconds — about 4,320 upstream calls/day before any real traffic.
-  Open-Meteo refreshes on a ~15-minute cadence, so a 5-minute cache costs no
-  accuracy and cuts that load by roughly an order of magnitude.
-- **`limitations` declares the upstream quota** so the node refuses calls that
-  would exceed it *before charging a caller*, rather than inheriting the
-  600 calls/min default backstop. The declared 10,000/day is **[UNVERIFIED]** and
-  must be checked against Open-Meteo's terms before registering.
-- **`errors.message_path: reason`** matches Open-Meteo's `{error, reason}` shape.
-  No `status_path`: it uses real HTTP status codes. **[UNVERIFIED]** at runtime.
-
----
+Normalization is **pure and deterministic** — no clock, no randomness, one
+decimal place — so the same upstream payload always yields the same answer,
+which is what a Tier A intent needs. It refuses a non-Celsius upstream rather
+than mislabelling it, and returns `null` rather than `0` for a missing reading.
 
 ## Why the response contract looks like this
 
@@ -118,18 +128,39 @@ the only check that stores an API key.
 
 ---
 
+
+## Licensing — unresolved, and sharper now
+
+**[VERIFIED]** Open-Meteo's free tier is **non-commercial only**, under 10,000
+requests/day, 5,000/hour, 600/minute, with data under **CC BY 4.0**.
+
+Adding a normalization service makes this *more* pointed, not less: we now
+redistribute derived Open-Meteo data through our own endpoint, and a registered
+miner earns MACHINA per served request. Attribution is satisfied — every
+response carries `attribution: "Weather data by Open-Meteo.com, CC BY 4.0"` —
+but the non-commercial term is a judgement call that has not been made.
+
+Three routes, none taken:
+
+| Option | Cost | Note |
+|---|---|---|
+| Stay on the free tier | none | Relies on a generous reading of terms we do not control |
+| Open-Meteo Standard | ~$29/mo | Endpoint becomes `customer-api.open-meteo.com` with an `apikey` — a YAML change and a post-registration key install |
+| Self-host Open-Meteo | infra | AGPLv3, unlimited — but real infrastructure |
+
+**Nothing purchased. This is a decision for the operator, and it blocks nothing
+technically — but it should be settled before the miner earns anything.**
+
 ## Known risks
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| Ground-truth source may not be Open-Meteo | **High** | Research §14.1 verification plan — run before registering |
-| `converted_answer` normalisation is undocumented; `label_field` may silently decide what is scored | **High** | Inspect `GET /scores?intent=WEATHER_CHECK` |
-| Open-Meteo downtime → failed spot checks → Routing Revocation | Medium | Circuit breaker + cache; monitor after activation |
-| `id`/`slug` already claimed | Medium | Check `GET /api/miners` before registering |
-| Declared quota may not match Open-Meteo's real terms | Medium | Verify terms; adjust `limitations` |
-| Tier A exact-match vs grid-snapped values | Medium | Unresolvable until scores are observable |
-
----
+| **The service is now a live dependency.** If it goes down, spot checks fail and a >20% score drop triggers Routing Revocation. A direct Open-Meteo wrap had no such failure mode | **High** | `/healthz`, circuit breaker, 5-min cache, zero runtime dependencies. Needs uptime monitoring once deployed |
+| Open-Meteo's *instantaneous* reading is model output, not a station observation. Against the epoch-283 ground truth it was **7.4°F low on current temperature and 10.6°F low on feels-like** | **High** | Not fixable by response shaping. Note that the same run was **0.1°F on today's high and exact on today's low** — the daily aggregates are accurate; the instantaneous value is the weak point |
+| `base_url` is a placeholder; the service is undeployed | **Blocking** | Deploy, then re-hash. A test asserts the placeholder ends in `.invalid` so it cannot be registered by accident |
+| Licensing unresolved | Medium | See above |
+| `id`/`slug` may be claimed | Medium | Check `GET /api/miners` before registering |
+| Conversion layer behaviour is undocumented | Medium | `label_field` points at `temperature_c` so that even a label-only reading surfaces a number |
 
 ## Registration runbook — **DO NOT RUN YET**
 
@@ -157,7 +188,7 @@ funds, ever.
 ```bash
 # 1. Hash the exact bytes
 npm run miner:hash
-#    → 0x8706a31d64350b5764bfdd0cf47b62210bebc786163753b8ab7cc0e63576404b
+#    → 0xc55af9070d26e95910877046c02103bfac17e0ea72a45559c3c00a4fc403c34b
 #      (valid only while miner/miner.yaml is unchanged — recompute after any edit)
 
 # 2. Host it, then prove the served bytes match

@@ -39,8 +39,10 @@ export function checkCoordinates(
   payload: unknown,
   requested: { latitude: number; longitude: number },
 ): ContractCheck[] {
-  const lat = resolvePath(payload, "latitude");
-  const lon = resolvePath(payload, "longitude");
+  // Coordinates may sit at the root (a raw upstream shape) or under
+  // `location` (our normalized shape). Accept either rather than assuming.
+  const lat = resolvePath(payload, "location.latitude") ?? resolvePath(payload, "latitude");
+  const lon = resolvePath(payload, "location.longitude") ?? resolvePath(payload, "longitude");
 
   // Open-Meteo snaps to its model grid, so an exact match is the wrong test.
   // A degree of tolerance catches a genuinely wrong location without failing on

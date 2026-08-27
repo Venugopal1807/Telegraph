@@ -25,6 +25,12 @@ const TIMEOUT_MS = 15_000;
 /** Berlin — the coordinates used throughout the official Telegraph examples. */
 const PROBE = { latitude: 52.52, longitude: 13.41 };
 
+/** Fields the response must carry for a WEATHER_CHECK answer to be usable. */
+const REQUIRED_FIELDS = [
+  "temperature_c", "temperature_f", "feels_like_c", "feels_like_f",
+  "today_high_c", "today_low_c", "conditions",
+];
+
 interface EndpointProbe {
   path: string;
   query: Record<string, string>;
@@ -47,37 +53,18 @@ function buildProbes(doc: Record<string, unknown>): EndpointProbe[] {
   const labelField = typeof mapping.label_field === "string" ? mapping.label_field : null;
   const endpoints = Array.isArray(doc.endpoints) ? doc.endpoints : [];
 
-  return endpoints.flatMap((raw): EndpointProbe[] => {
-    const ep = raw as Record<string, unknown>;
-    const path = String(ep.path ?? "");
-    const base = { latitude: String(PROBE.latitude), longitude: String(PROBE.longitude) };
+  // Probe parameters come from input_schema's required list plus its declared
+  // examples, so this stays correct if the contract changes.
+  const base = { latitude: String(PROBE.latitude), longitude: String(PROBE.longitude) };
 
-    // The two endpoints share an external_path and differ only by which
-    // variable-list parameter they carry, so the probe is chosen from the path.
-    if (path === "/current") {
-      return [{
-        path,
-        query: {
-          ...base,
-          current: "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m",
-        },
-        labelField,
-        checkOnChain: true,
-      }];
-    }
-    if (path === "/forecast") {
-      return [{
-        path,
-        query: {
-          ...base,
-          daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-          forecast_days: "3",
-        },
-        labelField: null, // label_field names the current-conditions object
-        checkOnChain: false,
-      }];
-    }
-    return [{ path, query: base, labelField, checkOnChain: false }];
+  return endpoints.map((raw): EndpointProbe => {
+    const ep = raw as Record<string, unknown>;
+    return {
+      path: String(ep.path ?? ""),
+      query: base,
+      labelField,
+      checkOnChain: true,
+    };
   });
 }
 
@@ -125,6 +112,14 @@ async function probeEndpoint(
     ...checkCoordinates(payload, PROBE),
   ];
   if (probe.labelField) checks.push(checkSignalMapping(payload, probe.labelField));
+  for (const field of REQUIRED_FIELDS) {
+    const value = (payload as Record<string, unknown> | null)?.[field];
+    checks.push({
+      name: `response carries ${field}`,
+      ok: value !== undefined,
+      detail: value === undefined ? "absent" : `= ${JSON.stringify(value)}`,
+    });
+  }
   if (probe.checkOnChain) {
     const onChain = (doc.on_chain ?? {}) as Record<string, unknown>;
     const fields = (onChain.fields ?? {}) as Record<string, never>;

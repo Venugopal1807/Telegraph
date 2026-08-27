@@ -1,95 +1,86 @@
 # Field Integrity Weather — Telegraph miner integration
 #
-# Wraps the free Open-Meteo forecast API to serve the canonical WEATHER_CHECK
-# and WEATHER_FORECAST intents. No API key, no backend service: the YAML is the
-# entire integration.
+# Serves the canonical WEATHER_CHECK and WEATHER_FORECAST intents from a small
+# normalization service that wraps Open-Meteo.
 #
-# This file is public and its SHA-256 is committed on-chain. The bytes served at
-# the registered yamlUrl must be byte-identical to the bytes hashed.
+# Why a service rather than a direct Open-Meteo wrap: the YAML Miner Standard
+# has no HTTP response transform. `param_map` renames incoming query params,
+# `on_chain.transform` applies only to ERC-8183 callbacks, and `output_schema`
+# merely describes a body. So a direct wrap would hand the conversion layer
+# Open-Meteo's raw shape — `current.temperature_2m`, one unit, no place name,
+# no derived 24h window. The live epoch-283 records show that shape scoring
+# near zero. See docs/miner.md for the evidence.
 #
-# Schema note: this file uses ONLY the keys documented in the YAML Miner
-# Standard field reference. The official annotated example additionally uses
-# `intents:` and `params:` inside endpoints[], which the documented schema
-# forbids (additionalProperties: false, eight permitted keys). See
-# docs/telegraph-research.md contradiction #5.
+# base_url below is a PLACEHOLDER. The service is written and tested but not
+# deployed; registering with this value would fail activation.
+#
+# This file is public and its SHA-256 is committed on-chain. The bytes served
+# at the registered yamlUrl must be byte-identical to the bytes hashed.
 
 version: "1"
 kind: miner
 id: 7317
 slug: field-integrity-weather
 protocol: generic
-name: Field Integrity Weather (Open-Meteo)
+name: Field Integrity Weather
 description: >
-  Weather checks backed by Open-Meteo. A single /current call answers the whole
-  shape of a typical WEATHER_CHECK question: present conditions, apparent
-  ("feels like") temperature, the same-day high and low, and an optional
-  bounded hourly series. Every value carries an explicit unit, times are local
-  to the coordinates, and responses stay small. Serves WEATHER_CHECK and
-  WEATHER_FORECAST as an independent corroborating source for
-  field-observation integrity checks.
+  Weather checks for a latitude/longitude, normalized for machine reading.
+  One call returns present conditions in plain words, temperature and apparent
+  ("feels like") temperature, today's high and low, the next-24h range, the
+  chance of precipitation, and — only when asked — a bounded hourly series.
+  Every temperature is given in both Celsius and Fahrenheit, and the resolved
+  IANA timezone anchors the reading to a place. Backed by Open-Meteo.
 
-base_url: https://api.open-meteo.com
+base_url: https://weather.PLACEHOLDER-NOT-YET-DEPLOYED.invalid
 
 docs:
   website: https://open-meteo.com
   documentation: https://open-meteo.com/en/docs
   repository: https://github.com/Venugopal1807/Telegraph
 
-# Operational limits the node applies when calling this miner.
-#
-# cache_ttl_sec is load-bearing, not an optimisation. Validators spot-check
-# roughly every 20 seconds, which alone would be ~4,320 upstream calls/day
-# against a free-tier quota. Open-Meteo's current-conditions data refreshes on a
-# ~15-minute cadence, so a 5-minute cache costs no accuracy and cuts spot-check
-# load by an order of magnitude.
+# cache_ttl_sec is load-bearing, not tuning. Validators spot-check roughly
+# every 20 seconds — about 4,320 upstream calls/day before any real traffic,
+# against a free-tier ceiling below 10,000/day. Open-Meteo refreshes on a
+# ~15-minute cadence, so a 5-minute cache costs no accuracy.
 rate_limit_per_sec: 5
 cache_ttl_sec: 300
 circuit_threshold: 5
 circuit_cooldown_seconds: 30
 
-# Declared so the node refuses calls that would exceed the upstream allowance
-# BEFORE charging a caller, rather than inheriting the 600/min default backstop.
-# Counts are node-wide per miner.
+# Open-Meteo's published free-tier ceilings, declared so the node refuses calls
+# that would exceed them before charging a caller.
 limitations:
   - code: ACCOUNT_QUOTA
-    message: Open-Meteo free tier allows 10000 requests per day.
+    message: Upstream free tier allows fewer than 10000 requests per day.
     property: rate
-    value_num: 10000
+    value_num: 9500
     window_seconds: 86400
+  - code: HOURLY_QUOTA
+    message: Upstream free tier allows 5000 requests per hour.
+    property: rate
+    value_num: 5000
+    window_seconds: 3600
 
-# Open-Meteo reports failures with real HTTP status codes and a `reason` string,
-# so only message_path is needed. There is no status_path to declare: it does
-# not return HTTP 200 on failure.
+# The service reports failures with real HTTP status codes and a `reason`
+# string, so only message_path is needed. There is no status_path: it never
+# returns HTTP 200 on failure.
 errors:
   message_path: reason
+  code_path: code
 
 endpoints:
   - path: /current
-    external_path: /v1/forecast
+    external_path: /v1/weather-check
     method: GET
     description: >
-      Point-in-time weather check for a latitude/longitude. Answers
-      WEATHER_CHECK. Request the full set below in one call so the response can
-      answer present-conditions, "feels like" and same-day high/low questions
-      together, since a typical WEATHER_CHECK question asks for all three:
-      current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m
-      and daily=temperature_2m_max,temperature_2m_min with forecast_days=1 and
-      timezone=auto. Add hourly=temperature_2m only when an hourly series is
-      explicitly asked for, and keep forecast_days=1 so the series stays
-      bounded. timezone=auto resolves the IANA zone for the coordinates and
-      labels every timestamp in local time. Temperatures are Celsius; each
-      block's units are stated in the matching current_units, daily_units and
-      hourly_units object.
-
-  - path: /forecast
-    external_path: /v1/forecast
-    method: GET
-    description: >
-      Multi-day daily outlook for a latitude/longitude. Answers
-      WEATHER_FORECAST. Request
-      daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max
-      with forecast_days between 1 and 16, and timezone=auto so each entry is a
-      local calendar day. Units are stated in daily_units.
+      Weather check for a latitude/longitude. Answers WEATHER_CHECK and
+      WEATHER_FORECAST. Required: latitude and longitude in decimal degrees.
+      The response always carries present conditions, temperature, apparent
+      temperature, today's high and low, the next-24h high and low, and the
+      maximum chance of precipitation — each temperature in both Celsius
+      (`*_c`) and Fahrenheit (`*_f`). Pass the optional `hours` parameter
+      (1-24) only when an hourly series is explicitly requested; it is omitted
+      otherwise to keep the payload small.
 
 input_schema:
   type: object
@@ -105,118 +96,110 @@ input_schema:
       minimum: -180
       maximum: 180
       description: Longitude in decimal degrees.
-    current:
-      type: string
-      description: >
-        Comma-separated present-conditions variables. Include
-        apparent_temperature whenever the question mentions "feels like".
-      default: temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m
-    daily:
-      type: string
-      description: >
-        Comma-separated daily variables. temperature_2m_max and
-        temperature_2m_min answer same-day high/low questions.
-      default: temperature_2m_max,temperature_2m_min
-    hourly:
-      type: string
-      description: >
-        Comma-separated hourly variables. Request only when an hourly series is
-        explicitly asked for; combine with forecast_days=1 to keep it bounded.
-      default: ""
-    forecast_days:
+    hours:
       type: integer
       minimum: 1
-      maximum: 16
-      description: Days of daily/hourly data. Keep at 1 for a present-conditions check.
-      default: 1
-    timezone:
-      type: string
+      maximum: 24
       description: >
-        IANA timezone name, or "auto" to resolve it from the coordinates. Use
-        "auto" so timestamps are local and daily entries are local calendar days.
-      default: auto
+        Hours of hourly temperature to include. Omit unless an hourly series is
+        explicitly asked for.
 
 output_schema:
   type: object
   properties:
-    latitude: { type: number }
-    longitude: { type: number }
-    timezone:
+    location:
+      type: object
+      description: Where the reading applies, including the resolved IANA timezone.
+      properties:
+        latitude: { type: number }
+        longitude: { type: number }
+        timezone: { type: string, description: "IANA zone, e.g. Asia/Tokyo." }
+        local_time: { type: string, description: Observation time, local to that zone. }
+    conditions:
       type: string
-      description: IANA zone resolved for the coordinates, e.g. Asia/Tokyo.
-    timezone_abbreviation: { type: string }
-    elevation: { type: number }
-    current_units:
-      type: object
-      description: Unit for each field in `current`. Temperatures are degrees Celsius.
-    current:
-      type: object
-      description: Present conditions at the requested point.
-      properties:
-        time: { type: string, description: Local observation timestamp. }
-        interval: { type: integer }
-        temperature_2m: { type: number, description: Air temperature, Celsius. }
-        apparent_temperature: { type: number, description: "\"Feels like\" temperature, Celsius." }
-        relative_humidity_2m: { type: integer }
-        weather_code: { type: integer, description: WMO weather interpretation code. }
-        wind_speed_10m: { type: number }
-    daily_units:
-      type: object
-      description: Unit for each field in `daily`.
-    daily:
-      type: object
-      description: Same-day high and low when forecast_days=1.
-      properties:
-        time: { type: array, items: { type: string } }
-        temperature_2m_max: { type: array, items: { type: number }, description: Daily high, Celsius. }
-        temperature_2m_min: { type: array, items: { type: number }, description: Daily low, Celsius. }
-    hourly_units:
-      type: object
-      description: Unit for each field in `hourly`.
-    hourly:
-      type: object
-      description: Bounded hourly series, present only when explicitly requested.
-      properties:
-        time: { type: array, items: { type: string } }
-        temperature_2m: { type: array, items: { type: number } }
+      description: Present conditions in plain words, e.g. "Partly cloudy". Null if unmapped.
+    temperature_c: { type: number, description: Air temperature in degrees Celsius. }
+    temperature_f: { type: number, description: Air temperature in degrees Fahrenheit. }
+    feels_like_c: { type: number, description: Apparent temperature in degrees Celsius. }
+    feels_like_f: { type: number, description: Apparent temperature in degrees Fahrenheit. }
+    relative_humidity_pct: { type: integer, description: Relative humidity, percent. }
+    wind_speed_kmh: { type: number, description: Wind speed in kilometres per hour. }
+    today_high_c: { type: number, description: Today's forecast high in degrees Celsius. }
+    today_high_f: { type: number, description: Today's forecast high in degrees Fahrenheit. }
+    today_low_c: { type: number, description: Today's forecast low in degrees Celsius. }
+    today_low_f: { type: number, description: Today's forecast low in degrees Fahrenheit. }
+    forecast_24h_high_c: { type: number, description: Highest temperature in the next 24 hours, Celsius. }
+    forecast_24h_high_f: { type: number, description: Highest temperature in the next 24 hours, Fahrenheit. }
+    forecast_24h_low_c: { type: number, description: Lowest temperature in the next 24 hours, Celsius. }
+    forecast_24h_low_f: { type: number, description: Lowest temperature in the next 24 hours, Fahrenheit. }
+    precipitation_probability_max_pct:
+      type: integer
+      description: Highest chance of precipitation today, percent.
+    hourly_temperature:
+      type: array
+      description: Present only when `hours` was requested. At most 24 entries.
+      items:
+        type: object
+        properties:
+          time: { type: string }
+          temperature_c: { type: number }
+          temperature_f: { type: number }
+    source: { type: string, description: Upstream data provider. }
+    attribution: { type: string, description: Required upstream attribution, CC BY 4.0. }
 
 semantics:
   signal_mapping:
-    label_field: current
+    # Points at the primary scored quantity rather than the conditions string.
+    # Observed converted_answer values include fields from across the whole
+    # body, so the conversion layer appears to read more than this one field —
+    # but that is UNVERIFIED, and if it ever reads only this, a temperature is
+    # more useful than a weather word.
+    label_field: temperature_c
   supported_intents:
     - WEATHER_CHECK
     - WEATHER_FORECAST
 
 on_chain:
   description: >
-    Current conditions flattened for on-chain callbacks: observation time,
-    temperature in Celsius (x100), relative humidity percent, and WMO code.
+    Present conditions flattened for on-chain callbacks: observation time,
+    temperature and apparent temperature in Celsius (x100), relative humidity,
+    and today's high and low in Celsius (x100).
   transform: direct
   min_price_usdc: 0.01
   fields:
     strings:
       - index: 0
         name: observed_at
-        description: ISO-8601 timestamp of the observation.
-        source_path: current.time
+        description: Local ISO-8601 timestamp of the observation.
+        source_path: location.local_time
+      - index: 1
+        name: conditions
+        description: Present conditions in plain words.
+        source_path: conditions
     integers:
       - index: 0
         name: temperature_c_x100
-        description: Temperature in Celsius, multiplied by 100.
-        source_path: current.temperature_2m
+        description: Air temperature in Celsius, multiplied by 100.
+        source_path: temperature_c
         multiplier: 100
       - index: 1
+        name: feels_like_c_x100
+        description: Apparent temperature in Celsius, multiplied by 100.
+        source_path: feels_like_c
+        multiplier: 100
+      - index: 2
         name: relative_humidity_pct
         description: Relative humidity as a percentage.
-        source_path: current.relative_humidity_2m
-      - index: 2
-        name: weather_code
-        description: WMO weather interpretation code.
-        source_path: current.weather_code
+        source_path: relative_humidity_pct
       - index: 3
-        name: apparent_temperature_c_x100
-        description: "\"Feels like\" temperature in Celsius, multiplied by 100."
-        source_path: current.apparent_temperature
+        name: today_high_c_x100
+        description: Today's forecast high in Celsius, multiplied by 100.
+        source_path: today_high_c
+        multiplier: 100
+      - index: 4
+        name: today_low_c_x100
+        description: Today's forecast low in Celsius, multiplied by 100.
+        source_path: today_low_c
         multiplier: 100
   request:
     - endpoint: current
@@ -224,13 +207,4 @@ on_chain:
       query_params:
         latitude: { source: strings.0, type: float }
         longitude: { source: strings.1, type: float }
-        current: { source: strings.2, optional: true }
-        daily: { source: strings.3, optional: true }
-        timezone: { source: strings.4, optional: true }
-    - endpoint: forecast
-      method: GET
-      query_params:
-        latitude: { source: strings.0, type: float }
-        longitude: { source: strings.1, type: float }
-        daily: { source: strings.2, optional: true }
-        forecast_days: { source: numbers.0, type: int, optional: true }
+        hours: { source: numbers.0, type: int, optional: true }
