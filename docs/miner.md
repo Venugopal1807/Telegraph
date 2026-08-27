@@ -59,6 +59,43 @@ carry — the same structure the official example uses.
 
 ---
 
+## Why the response contract looks like this
+
+The design is fitted to live scoring data, not to convenience. Operator-run
+`GET /scores?intent=WEATHER_CHECK` returned:
+
+| Epoch | Result |
+|---|---|
+| 283 | weatherapi **0.7676** · skywire **0.6374** · openweathermap 0.0184 · verity 0.0163 · zeus 0.0162 |
+| 284 | every miner 0.0136 – 0.0174 |
+| 285 | **empty** — no records. Not a low-scoring epoch |
+| 286 | every miner 0.0141 – 0.0190 |
+
+Four findings, all [VERIFIED] against that data:
+
+1. **Presentation moves the score, not the provider.** `skywire-weather-check`
+   (0.6374) and `verity-current-weather` (0.0163) both wrap **Open-Meteo** and
+   sit **39x** apart. skywire named the place and included a "feels like"
+   value; verity gave bare coordinates and omitted it.
+2. **Units must be unambiguous.** `openweathermap` returned Kelvin with no unit
+   field; the conversion layer rendered it `"303.2°F (151°C)"` and it scored
+   0.0184 despite naming the place. Its underlying data was fine — the
+   *presentation* destroyed it.
+3. **Having the data is not enough.** Epoch 286 asked for a 24h hourly series.
+   Zeus had it and still ranked last, because its answer was raw ERA5 codes
+   (`2t`, `100u`, `ssrd`) in Kelvin at bare coordinates.
+4. **Score is question-dependent.** `weatherapi` swung **51x** (0.7676 → 0.0152)
+   across epochs with no change to itself. Epoch 283 is the only epoch in which
+   anyone cleared 0.1 at all.
+
+So the contract aims to answer the whole shape of a typical question in one
+compact call — present conditions, apparent temperature, same-day high/low, and
+an optional bounded hourly series — with an explicit unit on every block and a
+resolved IANA timezone as a geographic anchor.
+
+**[STRONG INFERENCE, not fact.]** This is fitted to five observations from one
+epoch. It predicts *direction*, not a score. Only a live epoch confirms it.
+
 ## Tooling
 
 ```bash
@@ -120,7 +157,7 @@ funds, ever.
 ```bash
 # 1. Hash the exact bytes
 npm run miner:hash
-#    → 0x992c1c5cb85d07c26fba993a5c731d55d0a217e966f043ff6be1d7c9edb17253
+#    → 0x8706a31d64350b5764bfdd0cf47b62210bebc786163753b8ab7cc0e63576404b
 #      (valid only while miner/miner.yaml is unchanged — recompute after any edit)
 
 # 2. Host it, then prove the served bytes match

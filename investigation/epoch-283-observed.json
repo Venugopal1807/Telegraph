@@ -1,0 +1,20 @@
+{
+  "_source": "Operator-run: GET https://devnode.telegraphprotocol.com/scores?intent=WEATHER_CHECK&epoch=283&limit=5",
+  "_captured": "2026-08-27, transcribed by the operator into the conversation. NOT observed by Claude (egress blocked).",
+  "_note": "miner_answer bodies were elided by the operator; only converted_answer is complete.",
+  "question": "What is the current temperature and 'feels like' temperature in Tokyo, Japan, and what is the high and low temperature forecast for today?",
+  "ground_truth": "The current temperature in Tokyo, Japan is 88°F, with a 'feels like' temperature of 102°F. The high temperature forecast for today is 87°F, and the low is 77°F.",
+  "scores": [
+    { "rank": 1, "miner_slug": "weatherapi", "upstream": "WeatherAPI.com", "score": 0.7675967,
+      "converted_answer": "The current weather in Tokyo, Japan, at 22:00 on August 26, 2026, is partly cloudy with a chance of thundery outbreaks nearby, with a temperature of 30.9°C (87.6°F) and a wind speed of 11.2 km/h (6.9 mph)." },
+    { "rank": 2, "miner_slug": "skywire-weather-check", "upstream": "Open-Meteo", "score": 0.63737416,
+      "converted_answer": "The weather in Tokyo, Japan, on August 26, 2026, is partly cloudy with a temperature of 27°C, feeling like 33°C, and a humidity of 83%." },
+    { "rank": 3, "miner_slug": "openweathermap", "upstream": "OpenWeatherMap", "score": 0.018396271,
+      "converted_answer": "The data shows current weather conditions in Tokyo, Japan, with broken clouds covering 83% of the sky, and a temperature of 303.2°F (151°C) with a wind speed of 5.66 m/s from 170 degrees." },
+    { "rank": 4, "miner_slug": "verity-current-weather", "upstream": "Open-Meteo", "score": 0.016324082,
+      "converted_answer": "The weather at the coordinates 35.6762N, 139.6503E on August 26, 2026, at 13:00 UTC is partly cloudy with a temperature of 27.2°C (81°F) and a wind speed of 2.2 km/h." },
+    { "rank": 5, "miner_slug": "bittensor-sn18-zeus", "upstream": "Zeus / ERA5", "score": 0.016249472,
+      "converted_answer": "The data shows hourly wind speed (100u) and direction (100v) measurements, temperature (2t), and shortwave radiation (ssrd) for a specific location at 35.75°N, 139.75°E, from 6 AM to 5 AM the next day, with the highest wind speed at 0.87 m/s and the lowest at -2.01 W/m²." }
+  ],
+  "epoch_285": { "scores": [], "total": 0, "_note": "EMPTY — no records. Not a low-scoring epoch." }
+}

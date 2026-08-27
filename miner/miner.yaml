@@ -20,10 +20,13 @@ slug: field-integrity-weather
 protocol: generic
 name: Field Integrity Weather (Open-Meteo)
 description: >
-  Deterministic current-conditions and multi-day forecast lookups backed by
-  Open-Meteo. Serves WEATHER_CHECK for point-in-time conditions and
-  WEATHER_FORECAST for daily outlooks. Built as an independent corroborating
-  source for field-observation integrity checks.
+  Weather checks backed by Open-Meteo. A single /current call answers the whole
+  shape of a typical WEATHER_CHECK question: present conditions, apparent
+  ("feels like") temperature, the same-day high and low, and an optional
+  bounded hourly series. Every value carries an explicit unit, times are local
+  to the coordinates, and responses stay small. Serves WEATHER_CHECK and
+  WEATHER_FORECAST as an independent corroborating source for
+  field-observation integrity checks.
 
 base_url: https://api.open-meteo.com
 
@@ -65,17 +68,28 @@ endpoints:
     external_path: /v1/forecast
     method: GET
     description: >
-      Current observed conditions at a latitude/longitude. Answers
-      WEATHER_CHECK. Pass `current` as a comma-separated variable list, e.g.
-      temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m.
+      Point-in-time weather check for a latitude/longitude. Answers
+      WEATHER_CHECK. Request the full set below in one call so the response can
+      answer present-conditions, "feels like" and same-day high/low questions
+      together, since a typical WEATHER_CHECK question asks for all three:
+      current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m
+      and daily=temperature_2m_max,temperature_2m_min with forecast_days=1 and
+      timezone=auto. Add hourly=temperature_2m only when an hourly series is
+      explicitly asked for, and keep forecast_days=1 so the series stays
+      bounded. timezone=auto resolves the IANA zone for the coordinates and
+      labels every timestamp in local time. Temperatures are Celsius; each
+      block's units are stated in the matching current_units, daily_units and
+      hourly_units object.
 
   - path: /forecast
     external_path: /v1/forecast
     method: GET
     description: >
-      Multi-day daily forecast at a latitude/longitude. Answers
-      WEATHER_FORECAST. Pass `daily` as a comma-separated variable list and an
-      optional forecast_days between 1 and 16.
+      Multi-day daily outlook for a latitude/longitude. Answers
+      WEATHER_FORECAST. Request
+      daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max
+      with forecast_days between 1 and 16, and timezone=auto so each entry is a
+      local calendar day. Units are stated in daily_units.
 
 input_schema:
   type: object
@@ -93,43 +107,78 @@ input_schema:
       description: Longitude in decimal degrees.
     current:
       type: string
-      description: Comma-separated current-condition variables (WEATHER_CHECK).
+      description: >
+        Comma-separated present-conditions variables. Include
+        apparent_temperature whenever the question mentions "feels like".
+      default: temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m
     daily:
       type: string
-      description: Comma-separated daily forecast variables (WEATHER_FORECAST).
+      description: >
+        Comma-separated daily variables. temperature_2m_max and
+        temperature_2m_min answer same-day high/low questions.
+      default: temperature_2m_max,temperature_2m_min
+    hourly:
+      type: string
+      description: >
+        Comma-separated hourly variables. Request only when an hourly series is
+        explicitly asked for; combine with forecast_days=1 to keep it bounded.
+      default: ""
     forecast_days:
       type: integer
       minimum: 1
       maximum: 16
-      description: Number of days to forecast. Defaults to 7 upstream.
+      description: Days of daily/hourly data. Keep at 1 for a present-conditions check.
+      default: 1
     timezone:
       type: string
-      description: IANA timezone name, or "auto" to infer from coordinates.
+      description: >
+        IANA timezone name, or "auto" to resolve it from the coordinates. Use
+        "auto" so timestamps are local and daily entries are local calendar days.
+      default: auto
 
 output_schema:
   type: object
   properties:
     latitude: { type: number }
     longitude: { type: number }
-    timezone: { type: string }
+    timezone:
+      type: string
+      description: IANA zone resolved for the coordinates, e.g. Asia/Tokyo.
+    timezone_abbreviation: { type: string }
     elevation: { type: number }
+    current_units:
+      type: object
+      description: Unit for each field in `current`. Temperatures are degrees Celsius.
     current:
       type: object
-      description: Current conditions, keyed by the variables requested.
+      description: Present conditions at the requested point.
       properties:
-        time: { type: string }
+        time: { type: string, description: Local observation timestamp. }
         interval: { type: integer }
-        temperature_2m: { type: number }
+        temperature_2m: { type: number, description: Air temperature, Celsius. }
+        apparent_temperature: { type: number, description: "\"Feels like\" temperature, Celsius." }
         relative_humidity_2m: { type: integer }
-        weather_code: { type: integer }
+        weather_code: { type: integer, description: WMO weather interpretation code. }
         wind_speed_10m: { type: number }
+    daily_units:
+      type: object
+      description: Unit for each field in `daily`.
     daily:
       type: object
-      description: Parallel arrays, one entry per forecast day.
+      description: Same-day high and low when forecast_days=1.
       properties:
-        time:
-          type: array
-          items: { type: string }
+        time: { type: array, items: { type: string } }
+        temperature_2m_max: { type: array, items: { type: number }, description: Daily high, Celsius. }
+        temperature_2m_min: { type: array, items: { type: number }, description: Daily low, Celsius. }
+    hourly_units:
+      type: object
+      description: Unit for each field in `hourly`.
+    hourly:
+      type: object
+      description: Bounded hourly series, present only when explicitly requested.
+      properties:
+        time: { type: array, items: { type: string } }
+        temperature_2m: { type: array, items: { type: number } }
 
 semantics:
   signal_mapping:
@@ -164,6 +213,11 @@ on_chain:
         name: weather_code
         description: WMO weather interpretation code.
         source_path: current.weather_code
+      - index: 3
+        name: apparent_temperature_c_x100
+        description: "\"Feels like\" temperature in Celsius, multiplied by 100."
+        source_path: current.apparent_temperature
+        multiplier: 100
   request:
     - endpoint: current
       method: GET
@@ -171,6 +225,8 @@ on_chain:
         latitude: { source: strings.0, type: float }
         longitude: { source: strings.1, type: float }
         current: { source: strings.2, optional: true }
+        daily: { source: strings.3, optional: true }
+        timezone: { source: strings.4, optional: true }
     - endpoint: forecast
       method: GET
       query_params:
