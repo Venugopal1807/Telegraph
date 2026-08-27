@@ -1,0 +1,180 @@
+# Field Integrity Weather — Telegraph miner integration
+#
+# Wraps the free Open-Meteo forecast API to serve the canonical WEATHER_CHECK
+# and WEATHER_FORECAST intents. No API key, no backend service: the YAML is the
+# entire integration.
+#
+# This file is public and its SHA-256 is committed on-chain. The bytes served at
+# the registered yamlUrl must be byte-identical to the bytes hashed.
+#
+# Schema note: this file uses ONLY the keys documented in the YAML Miner
+# Standard field reference. The official annotated example additionally uses
+# `intents:` and `params:` inside endpoints[], which the documented schema
+# forbids (additionalProperties: false, eight permitted keys). See
+# docs/telegraph-research.md contradiction #5.
+
+version: "1"
+kind: miner
+id: 7317
+slug: field-integrity-weather
+protocol: generic
+name: Field Integrity Weather (Open-Meteo)
+description: >
+  Deterministic current-conditions and multi-day forecast lookups backed by
+  Open-Meteo. Serves WEATHER_CHECK for point-in-time conditions and
+  WEATHER_FORECAST for daily outlooks. Built as an independent corroborating
+  source for field-observation integrity checks.
+
+base_url: https://api.open-meteo.com
+
+docs:
+  website: https://open-meteo.com
+  documentation: https://open-meteo.com/en/docs
+  repository: https://github.com/Venugopal1807/Telegraph
+
+# Operational limits the node applies when calling this miner.
+#
+# cache_ttl_sec is load-bearing, not an optimisation. Validators spot-check
+# roughly every 20 seconds, which alone would be ~4,320 upstream calls/day
+# against a free-tier quota. Open-Meteo's current-conditions data refreshes on a
+# ~15-minute cadence, so a 5-minute cache costs no accuracy and cuts spot-check
+# load by an order of magnitude.
+rate_limit_per_sec: 5
+cache_ttl_sec: 300
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+
+# Declared so the node refuses calls that would exceed the upstream allowance
+# BEFORE charging a caller, rather than inheriting the 600/min default backstop.
+# Counts are node-wide per miner.
+limitations:
+  - code: ACCOUNT_QUOTA
+    message: Open-Meteo free tier allows 10000 requests per day.
+    property: rate
+    value_num: 10000
+    window_seconds: 86400
+
+# Open-Meteo reports failures with real HTTP status codes and a `reason` string,
+# so only message_path is needed. There is no status_path to declare: it does
+# not return HTTP 200 on failure.
+errors:
+  message_path: reason
+
+endpoints:
+  - path: /current
+    external_path: /v1/forecast
+    method: GET
+    description: >
+      Current observed conditions at a latitude/longitude. Answers
+      WEATHER_CHECK. Pass `current` as a comma-separated variable list, e.g.
+      temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m.
+
+  - path: /forecast
+    external_path: /v1/forecast
+    method: GET
+    description: >
+      Multi-day daily forecast at a latitude/longitude. Answers
+      WEATHER_FORECAST. Pass `daily` as a comma-separated variable list and an
+      optional forecast_days between 1 and 16.
+
+input_schema:
+  type: object
+  required: [latitude, longitude]
+  properties:
+    latitude:
+      type: number
+      minimum: -90
+      maximum: 90
+      description: Latitude in decimal degrees.
+    longitude:
+      type: number
+      minimum: -180
+      maximum: 180
+      description: Longitude in decimal degrees.
+    current:
+      type: string
+      description: Comma-separated current-condition variables (WEATHER_CHECK).
+    daily:
+      type: string
+      description: Comma-separated daily forecast variables (WEATHER_FORECAST).
+    forecast_days:
+      type: integer
+      minimum: 1
+      maximum: 16
+      description: Number of days to forecast. Defaults to 7 upstream.
+    timezone:
+      type: string
+      description: IANA timezone name, or "auto" to infer from coordinates.
+
+output_schema:
+  type: object
+  properties:
+    latitude: { type: number }
+    longitude: { type: number }
+    timezone: { type: string }
+    elevation: { type: number }
+    current:
+      type: object
+      description: Current conditions, keyed by the variables requested.
+      properties:
+        time: { type: string }
+        interval: { type: integer }
+        temperature_2m: { type: number }
+        relative_humidity_2m: { type: integer }
+        weather_code: { type: integer }
+        wind_speed_10m: { type: number }
+    daily:
+      type: object
+      description: Parallel arrays, one entry per forecast day.
+      properties:
+        time:
+          type: array
+          items: { type: string }
+
+semantics:
+  signal_mapping:
+    label_field: current
+  supported_intents:
+    - WEATHER_CHECK
+    - WEATHER_FORECAST
+
+on_chain:
+  description: >
+    Current conditions flattened for on-chain callbacks: observation time,
+    temperature in Celsius (x100), relative humidity percent, and WMO code.
+  transform: direct
+  min_price_usdc: 0.01
+  fields:
+    strings:
+      - index: 0
+        name: observed_at
+        description: ISO-8601 timestamp of the observation.
+        source_path: current.time
+    integers:
+      - index: 0
+        name: temperature_c_x100
+        description: Temperature in Celsius, multiplied by 100.
+        source_path: current.temperature_2m
+        multiplier: 100
+      - index: 1
+        name: relative_humidity_pct
+        description: Relative humidity as a percentage.
+        source_path: current.relative_humidity_2m
+      - index: 2
+        name: weather_code
+        description: WMO weather interpretation code.
+        source_path: current.weather_code
+  request:
+    - endpoint: current
+      method: GET
+      query_params:
+        latitude: { source: strings.0, type: float }
+        longitude: { source: strings.1, type: float }
+        current: { source: strings.2, optional: true }
+    - endpoint: forecast
+      method: GET
+      query_params:
+        latitude: { source: strings.0, type: float }
+        longitude: { source: strings.1, type: float }
+        daily: { source: strings.2, optional: true }
+        forecast_days: { source: numbers.0, type: int, optional: true }

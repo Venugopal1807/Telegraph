@@ -3,9 +3,11 @@
 A Telegraph Protocol hackathon submission spanning **Track 1 (Miner)** and
 **Track 3 (Application)**.
 
-> **Status: research phase.** No implementation code yet. The protocol research
-> that this project is built on is in [`docs/telegraph-research.md`](docs/telegraph-research.md)
-> and is the source of truth for every design decision here.
+> **Status: foundation.** Research is documented and the miner YAML is written
+> and passing offline validation. The miner is **not registered** and the
+> application is **not implemented**. [`docs/telegraph-research.md`](docs/telegraph-research.md)
+> is the source of truth for every design decision, and labels each claim
+> VERIFIED / INFERENCE / UNVERIFIED.
 
 ---
 
@@ -62,15 +64,16 @@ which is exactly the flywheel the protocol is built around — better intelligen
 ## Repository layout
 
 ```
-docs/          Protocol research, architecture, runbooks, demo script
-miner/         The registered miner YAML + hashing and preflight tooling
-packages/      Shared typed Telegraph client
-app/           server/ (Node + TS) and web/ (Next.js)
-evidence/      Real run logs, tx hashes, latency samples — never fabricated
-tests/
+docs/          Research, architecture, miner + application design, demo plan
+miner/         The miner YAML and the tooling that checks it before we spend gas
+packages/      Shared typed Telegraph contract (types today; client next)
+app/           server/ and web/ — not yet implemented
+evidence/      Real run records, never fabricated
+tests/         Schema and contract tests
 ```
 
-Only `docs/` exists today.
+`app/` is empty and `packages/telegraph` holds types only. **Nothing in this
+repository calls Telegraph yet**, and nothing claims to.
 
 ---
 
@@ -98,3 +101,18 @@ see [`docs/telegraph-research.md`](docs/telegraph-research.md) for why.
 
 Requires **Node.js 20+** — the `@x402/*` payment libraries sign via WebCrypto,
 which Node 18 does not expose.
+
+---
+
+## Working on this
+
+```bash
+npm install               # Node 20+ required
+npm run miner:validate    # offline YAML schema check + SHA-256
+npm run miner:preflight   # real upstream calls — fails loudly with no network
+npm test                  # schema and contract tests
+npm run typecheck
+```
+
+Start with [`CLAUDE.md`](CLAUDE.md) for the operating rules, then
+[`docs/telegraph-research.md`](docs/telegraph-research.md).
