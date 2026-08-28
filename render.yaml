@@ -1,0 +1,48 @@
+# Render blueprint — Field Integrity Sentinel
+#
+# Two services. The miner must be deployed first: its public URL becomes
+# base_url in miner/miner.yaml, which is hashed on-chain and cannot be changed
+# afterwards without a new registration.
+#
+# Neither service requires a secret. Nothing here reads a private key.
+services:
+  # ── The Telegraph miner. This is the one that must be public. ──────────────
+  - type: web
+    name: field-integrity-weather
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start:miner
+    healthCheckPath: /healthz
+    autoDeploy: false          # registration pins a YAML hash; deploy deliberately
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production
+      # Upstream default is https://api.open-meteo.com; override only to self-host.
+      - key: UPSTREAM_TIMEOUT_MS
+        value: "8000"
+
+  # ── The Track 3 application. Optional; the miner does not depend on it. ────
+  - type: web
+    name: field-integrity-sentinel
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start:app
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # Production. SENTINEL_STUB is deliberately absent: setting it alongside
+      # this value makes the process refuse to start.
+      - key: NODE_ENV
+        value: production
+      - key: TELEGRAPH_NODE_URL
+        value: https://devnode.telegraphprotocol.com
+      - key: TELEGRAPH_OWN_MINER_SLUG
+        value: field-integrity-weather

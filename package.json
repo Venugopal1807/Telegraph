@@ -17,7 +17,11 @@
     "miner:eval": "tsx investigation/eval-harness.ts",
     "miner:regcheck": "tsx miner/tools/registration-check.ts",
     "app": "tsx app/server/src/app.ts",
-    "app:stub": "SENTINEL_STUB=1 tsx app/server/src/app.ts"
+    "app:stub": "SENTINEL_STUB=1 tsx app/server/src/app.ts",
+    "miner:audit": "tsx miner/tools/audit.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start:miner": "node dist/miner/service/src/server.js",
+    "start:app": "node dist/app/server/src/app.js"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

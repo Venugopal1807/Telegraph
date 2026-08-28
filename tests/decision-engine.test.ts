@@ -3,6 +3,7 @@ import { parseObservation, ValidationError, type FieldObservation } from "../app
 import { assess, DEFAULT_THRESHOLDS } from "../app/server/src/decision.js";
 import { classifyCondition, providerConditionClass, type ProviderSignal } from "../app/server/src/signals.js";
 import { describeWeatherCode } from "../miner/service/src/wmo.js";
+import { isStubEnabled, assertStubSafety } from "../app/server/src/stub.js";
 
 const NOW = new Date("2026-08-28T12:00:00Z");
 const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60_000).toISOString();
@@ -235,5 +236,45 @@ describe("WMO descriptions from our own miner", () => {
 
   it("never returns UNKNOWN for a code our miner can emit", () => {
     for (const c of codes) expect(classifyCondition(describeWeatherCode(c))).not.toBe("UNKNOWN");
+  });
+});
+
+/**
+ * The stub must be impossible to enable in production. A demo that silently
+ * served synthetic weather would be worse than one that refuses to boot.
+ */
+describe("stub cannot reach production", () => {
+  const withEnv = (env: Record<string, string | undefined>, fn: () => void) => {
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try { fn(); } finally { process.env = saved; }
+  };
+
+  it("is off by default", () => {
+    withEnv({ SENTINEL_STUB: undefined, NODE_ENV: undefined }, () => {
+      expect(isStubEnabled()).toBe(false);
+    });
+  });
+
+  it("is off unless the flag is exactly \"1\"", () => {
+    for (const v of ["0", "true", "yes", ""]) {
+      withEnv({ SENTINEL_STUB: v, NODE_ENV: undefined }, () => expect(isStubEnabled()).toBe(false));
+    }
+  });
+
+  it("enables only outside production", () => {
+    withEnv({ SENTINEL_STUB: "1", NODE_ENV: undefined }, () => expect(isStubEnabled()).toBe(true));
+  });
+
+  it.each(["NODE_ENV", "SENTINEL_ENV"])("THROWS if requested with %s=production", (key) => {
+    withEnv({ SENTINEL_STUB: "1", [key]: "production" }, () => {
+      expect(() => isStubEnabled()).toThrow(/never serve production traffic/);
+    });
+  });
+
+  it("does not throw in production when the stub was not requested", () => {
+    withEnv({ SENTINEL_STUB: undefined, NODE_ENV: "production" }, () => {
+      expect(() => assertStubSafety()).not.toThrow();
+    });
   });
 });

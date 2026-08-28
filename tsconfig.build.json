@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": ".",
+    "module": "NodeNext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": false,
+    "declaration": false,
+    "sourceMap": false
+  },
+  "include": ["miner/service/**/*.ts", "miner/tools/**/*.ts", "packages/**/*.ts", "app/server/**/*.ts"],
+  "exclude": ["tests/**", "tools/**", "investigation/**"]
+}

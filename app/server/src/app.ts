@@ -14,7 +14,7 @@ import { verifyObservation, selectProviders, WEATHER_CHECK, type ProviderTarget 
 import { TelegraphClient } from "../../../packages/telegraph/client.js";
 import { TelegraphError } from "../../../packages/telegraph/errors.js";
 import { EvidenceLog } from "../../../packages/telegraph/evidence.js";
-import { STUB_TARGETS, stubClient, isStubEnabled } from "./stub.js";
+import { STUB_TARGETS, stubClient, isStubEnabled, assertStubSafety } from "./stub.js";
 
 const WEB_DIR = join(dirname(fileURLToPath(import.meta.url)), "../../web");
 const NODE_URL = process.env.TELEGRAPH_NODE_URL ?? "https://devnode.telegraphprotocol.com";
@@ -111,6 +111,8 @@ export async function handle(req: IncomingMessage, res: ServerResponse): Promise
 }
 
 if (process.argv[1]?.endsWith("app.ts") || process.argv[1]?.endsWith("app.js")) {
+  // Refuse to start rather than risk serving synthetic data as real.
+  assertStubSafety();
   const port = Number(process.env.PORT ?? 3000);
   createServer((req, res) => { void handle(req, res); }).listen(port, () => {
     console.log(`Field Integrity Sentinel on http://localhost:${port}`);

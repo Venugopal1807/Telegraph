@@ -22,8 +22,32 @@ export const STUB_TARGETS: ProviderTarget[] = [
   { minerId: "9002", slug: "STUB-second-provider", endpoint: "/predict" },
 ];
 
+/**
+ * Stub gating, deliberately hostile to accidents.
+ *
+ * Two independent conditions must hold, and production wins over the flag:
+ * setting SENTINEL_STUB=1 in production does NOT enable synthetic data, it
+ * crashes the process at startup. A demo that silently served fake weather
+ * would be worse than one that refuses to boot.
+ */
 export function isStubEnabled(): boolean {
-  return process.env.SENTINEL_STUB === "1";
+  const requested = process.env.SENTINEL_STUB === "1";
+  if (!requested) return false;
+
+  const production =
+    process.env.NODE_ENV === "production" || process.env.SENTINEL_ENV === "production";
+  if (production) {
+    throw new Error(
+      "SENTINEL_STUB=1 was set with NODE_ENV=production. Synthetic providers must " +
+      "never serve production traffic. Unset SENTINEL_STUB or unset NODE_ENV=production.",
+    );
+  }
+  return true;
+}
+
+/** Fail fast at startup rather than on the first request. */
+export function assertStubSafety(): void {
+  isStubEnabled();
 }
 
 /**
