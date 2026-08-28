@@ -8,7 +8,7 @@
 
 **For the operator to run from an environment with unrestricted network access.**
 
-This exists because the Claude development environment is blocked by an
+This exists because the sandboxed development environment is blocked by an
 organization egress policy (`x-deny-reason: host_not_allowed`) for every
 `telegraphprotocol.com` host, `api.open-meteo.com`, and `sepolia.base.org`. The
 Milestone 2 blockers cannot be resolved from inside it.
@@ -211,8 +211,8 @@ echo "signal_hash=$HASH"
 ```
 
 **5c — last resort, and only if you choose to:** `POST /engine/v1/ask/{minerId}`
-is x402-gated and needs a funded burner wallet. **Claude must never see that
-key.** Only do this if 5a and 5b both fail, and run it yourself.
+is x402-gated and needs a funded burner wallet. **That key must never leave
+your machine.** Only do this if 5a and 5b both fail, and run it yourself.
 
 **Capture:** `question`, `ground_truth`, `miner_answer`, `converted_answer`,
 `score`. If `converted_answer` is absent from every public response, record that

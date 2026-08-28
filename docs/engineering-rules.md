@@ -1,4 +1,4 @@
-# CLAUDE.md
+# Engineering Rules
 
 Operating guidance for this repository. Read this before touching anything.
 

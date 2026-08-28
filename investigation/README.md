@@ -6,7 +6,7 @@ than to convention, and that reasoning should be auditable.
 
 | File | What it is |
 |---|---|
-| `epoch-283-observed.json` | Real `/scores` output, **operator-run**. Claude's environment cannot reach `devnode` (egress `403 host_not_allowed`), so this was transcribed from the operator's terminal, not observed here. `miner_answer` bodies were elided by the operator. |
+| `epoch-283-observed.json` | Real `/scores` output, **operator-run**. The sandboxed environment cannot reach `devnode` (egress `403 host_not_allowed`), so this was transcribed from the operator's terminal, not observed here. `miner_answer` bodies were elided by the operator. |
 | `analyze-epoch-283.mjs` | Tests hypotheses (word overlap, coverage, place-naming, numeric accuracy) against the real scores |
 | `model-and-simulate.mjs` | Fits a two-stage model to those scores and applies it to our own response |
 | `before-after.mjs` | Compares the committed contract against the revised one |

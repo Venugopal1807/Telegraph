@@ -80,7 +80,7 @@ repository calls Telegraph yet**, and nothing claims to.
 ## Hard rules
 
 These are enforced for every contributor, human or agent. The long form is in
-[`CLAUDE.md`](CLAUDE.md).
+[`docs/engineering-rules.md`](docs/engineering-rules.md).
 
 - **No mocked Telegraph responses on the demo path.** Mocks are fine in unit
   tests and nowhere else.
@@ -114,5 +114,5 @@ npm test                  # schema and contract tests
 npm run typecheck
 ```
 
-Start with [`CLAUDE.md`](CLAUDE.md) for the operating rules, then
+Start with [`docs/engineering-rules.md`](docs/engineering-rules.md) for the operating rules, then
 [`docs/telegraph-research.md`](docs/telegraph-research.md).

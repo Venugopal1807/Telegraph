@@ -1,6 +1,6 @@
 {
   "_source": "Operator-run: GET https://devnode.telegraphprotocol.com/scores?intent=WEATHER_CHECK&epoch=283&limit=5",
-  "_captured": "2026-08-27, transcribed by the operator into the conversation. NOT observed by Claude (egress blocked).",
+  "_captured": "2026-08-27, transcribed by the operator from their own terminal. NOT observed from the sandbox (egress blocked).",
   "_note": "miner_answer bodies were elided by the operator; only converted_answer is complete.",
   "question": "What is the current temperature and 'feels like' temperature in Tokyo, Japan, and what is the high and low temperature forecast for today?",
   "ground_truth": "The current temperature in Tokyo, Japan is 88°F, with a 'feels like' temperature of 102°F. The high temperature forecast for today is 87°F, and the low is 77°F.",
