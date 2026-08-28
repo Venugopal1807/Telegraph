@@ -1,118 +1,170 @@
 # Field Integrity Sentinel
 
-A Telegraph Protocol hackathon submission spanning **Track 1 (Miner)** and
-**Track 3 (Application)**.
+An operational agent that does not blindly trust a field report.
 
-> **Status: foundation.** Research is documented and the miner YAML is written
-> and passing offline validation. The miner is **not registered** and the
-> application is **not implemented**. [`docs/telegraph-research.md`](docs/telegraph-research.md)
-> is the source of truth for every design decision, and labels each claim
-> VERIFIED / INFERENCE / UNVERIFIED.
+Before an operation acts on an observation from the ground, Sentinel checks it
+against live machine intelligence supplied by **independent Telegraph miners**,
+compares the signals, and decides whether to proceed or demand re-verification.
 
----
-
-## What this is
-
-Field operations depend on information captured in bad conditions — weak
-connectivity, stale environmental context, delayed sync, uncertain location.
-The question that matters before acting on a field observation is:
-
-> **Can this observation be trusted enough for an operational decision?**
-
-Field Integrity Sentinel answers it by cross-checking the observation against
-**verified machine intelligence from the Telegraph network** — not against a
-single API, and not against an LLM's opinion.
-
-### Why Telegraph is load-bearing here
-
-Two *independent* Telegraph miners serve the same `WEATHER_CHECK` intent: our
-own Open-Meteo-backed miner, and Zeus (Bittensor SN18). We ask both. Their
-**agreement with each other, and their disagreement with the field report**, is
-the confidence signal.
-
-That matters for three reasons:
-
-1. `WEATHER_CHECK` is a **Tier A — Deterministic** intent. Validators grade it
-   by exact match against zkTLS-scraped ground truth, so "verified" means
-   something stronger than an LLM asserting confidence.
-2. Corroboration across independent providers is a property of a *marketplace*
-   of miners. A single weather API cannot produce it.
-3. The decision is backed by real evidence: a `signal_hash` recorded by the
-   protocol, and a settled USDC payment on Base Sepolia.
-
-The demo moment we are building toward: two independent miners agree, the field
-report disagrees, and the agent **refuses to act** and demands re-verification.
-*Without Telegraph, that agent would have acted on an unverified signal.*
+> **Status.** The miner, client, decision engine and interface are built and
+> covered by **271 tests**. **No miner is registered and no request has reached
+> live Telegraph** — the development environment is blocked by an egress policy.
+> Honest metrics, including the zeroes, are in
+> [`docs/judging-evidence.md`](docs/judging-evidence.md).
 
 ---
 
-## The two deliverables
+## The problem
 
-| Track | Deliverable | Notes |
-|---|---|---|
-| **Track 1** | A live `WEATHER_CHECK` miner wrapping [Open-Meteo](https://open-meteo.com) | Declarative — a YAML integration, deliberately minimal. No backend service. |
-| **Track 3** | The Field Integrity Sentinel application | Consumes real Telegraph miners, including our own. |
+Field operations act on observations captured in bad conditions — weak
+connectivity, delayed sync, stale context, uncertain location, a tired operator
+at the end of a shift. Acting on a wrong report is expensive. Re-verifying
+everything is also expensive.
 
-Track 2 (Script Author) is intentionally out of scope.
+The question that matters is not *"what did the operator report?"* but:
 
-The two tracks are linked on purpose: our app is real demand for our own miner,
-which is exactly the flywheel the protocol is built around — better intelligence
-→ better evaluation → better ranking → more routing → more demand.
+> **Is this observation consistent enough with independent evidence to act on?**
+
+## Why existing approaches fall short
+
+Calling one weather API gives you one opinion with no way to tell a correct
+reading from a confidently wrong one. Asking an LLM produces a fluent answer
+with no provenance and no reproducibility. Neither can tell you that two
+independent providers *disagree* — which is the single most useful thing to know
+before acting.
+
+## Why Telegraph
+
+Three properties, and only the third needs a marketplace:
+
+1. **Independent providers for one capability.** Several miners serve
+   `WEATHER_CHECK`, so an answer can be *cross-checked* rather than merely
+   retrieved.
+2. **A scored supply side.** Miners carry validator-graded reputation, so *who
+   answered* means something.
+3. **An evidence trail.** Each answer yields a `signal_hash` recorded by the
+   protocol and a settled payment — a receipt a third party can check.
+
+Without Telegraph this product would consult one API and take its word. That
+sentence is the whole thesis.
+
+## What we do not claim
+
+Two providers agreeing does not prove reality — they can share an upstream, a
+model, or a bug. Two of the live `WEATHER_CHECK` miners demonstrably both wrap
+Open-Meteo. So this system establishes **cross-provider corroboration**, never
+truth. `CONFLICT` means *the evidence does not support acting yet* — never *the
+operator is wrong*.
 
 ---
 
-## Repository layout
+## Architecture
 
 ```
-docs/          Research, architecture, miner + application design, demo plan
-miner/         The miner YAML and the tooling that checks it before we spend gas
-packages/      Shared typed Telegraph contract (types today; client next)
-app/           server/ and web/ — not yet implemented
-evidence/      Real run records, never fabricated
-tests/         Schema and contract tests
+Field observation  ──▶  Sentinel orchestrator  ──▶  Telegraph client
+                                │                        │
+                                │                   Miner A + Miner B
+                                │                    (concurrent)
+                                ▼                        │
+                     Signal normalization  ◀─────────────┘
+                                │
+                                ▼
+                      Decision engine  ──▶  CORROBORATED / CONFLICT /
+                                │            INSUFFICIENT_EVIDENCE
+                                ▼
+                        Evidence record (JSONL)
 ```
 
-`app/` is empty and `packages/telegraph` holds types only. **Nothing in this
-repository calls Telegraph yet**, and nothing claims to.
+The client returns **intelligence**. It never returns `ALLOW`. The decision
+engine is the sole authority on the verdict, so protocol plumbing can never
+quietly change an operational outcome.
+
+The engine is **deterministic and rule-based** — no LLM in the verdict path. A
+judge, or an operator whose shift depends on it, must be able to read exactly
+why a verdict came out as it did and reproduce it.
+
+Four gates run in order, and the order is load-bearing:
+
+1. **Freshness** — comparing an hours-old report to current conditions would
+   manufacture a conflict out of elapsed time alone.
+2. **Provider count** — a missing provider is missing evidence, *never* agreement.
+3. **Providers vs. each other** — no consistent machine view means no verdict.
+4. **Report vs. their consensus** — only reached if 1–3 pass.
+
+## Our miner
+
+We also supply one of the providers: a `WEATHER_CHECK` miner backed by
+Open-Meteo. So the application is real routed demand for our own miner — the
+flywheel Telegraph is built around.
+
+It never gets deciding weight. If ours is the only provider answering, the state
+is `INSUFFICIENT_EVIDENCE`, never a verdict. A system that trusted its own miner
+alone would be the exact failure it exists to prevent.
+
+Its response contract is fitted to live scoring evidence rather than
+convention — see [`docs/miner.md`](docs/miner.md).
 
 ---
 
-## Hard rules
+## Setup
 
-These are enforced for every contributor, human or agent. The long form is in
-[`docs/engineering-rules.md`](docs/engineering-rules.md).
-
-- **No mocked Telegraph responses on the demo path.** Mocks are fine in unit
-  tests and nowhere else.
-- **No invented protocol behaviour.** Undocumented API shapes, YAML fields, or
-  scoring rules get verified against the live network or flagged — never guessed.
-- **No secrets in the repo.** No private keys, seed phrases, API keys, or `.env`
-  files. Everything is read from the environment.
-- **No on-chain transaction without explicit human approval.**
-- **Never fabricate a metric.** If 7 people used it, the number is 7.
-
----
-
-## Network
-
-Base Sepolia (chain `84532`). Registration costs gas only — there is no bond.
-Contract addresses are read from the Diamond at runtime rather than hardcoded;
-see [`docs/telegraph-research.md`](docs/telegraph-research.md) for why.
-
-Requires **Node.js 20+** — the `@x402/*` payment libraries sign via WebCrypto,
-which Node 18 does not expose.
-
----
-
-## Working on this
+Requires **Node 20+** (`@x402/*` signs via WebCrypto).
 
 ```bash
-npm install               # Node 20+ required
-npm run miner:validate    # offline YAML schema check + SHA-256
-npm run miner:preflight   # real upstream calls — fails loudly with no network
-npm test                  # schema and contract tests
+npm install
+npm test                  # 271 tests
 npm run typecheck
+
+npm run miner:validate    # YAML schema + SHA-256
+npm run miner:serve       # the miner service
+npm run app               # the interface, http://localhost:3000
 ```
 
-Start with [`docs/engineering-rules.md`](docs/engineering-rules.md) for the operating rules, then
+`npm run app:stub` runs with synthetic providers for UI work. It requires an
+explicit env var, prefixes every slug `STUB-`, and banners every screen. **It is
+never the demo path.**
+
+## Live integration
+
+| Command | What it does |
+|---|---|
+| `npm run miner:regcheck` | Read-only pre-registration checks — canonical intent, id/slug, endpoint. No key, no gas. |
+| `npm run miner:preflight` | Real upstream call. Fails loudly if unreachable; never implies a pass. |
+| `npm run miner:hash` | SHA-256 + expected IPFS CID |
+
+Endpoints used: `GET /api/miners`, `GET /api/miners/{registrationId}`,
+`GET /engine/v1/intents`, `GET /engine/v1/signal/{hash}`,
+`POST /engine/v1/ask/{minerId}`, `POST /engine/v1/ask`.
+
+## Evidence
+
+[`docs/judging-evidence.md`](docs/judging-evidence.md) — every metric labelled
+**[VERIFIED]** or **[NOT MEASURED]**. Screenshots in
+[`docs/screenshots/`](docs/screenshots/).
+
+## Limitations
+
+Nothing is live yet. x402 signing is unverified against a real challenge.
+Provider independence is not proven. Open-Meteo's instantaneous reading runs
+cooler than station observations. Its free tier is non-commercial and that
+question is unresolved. All detailed in the evidence document.
+
+## Future work
+
+Deploy and register the miner · first real end-to-end request · BLE and
+offline-first capture for genuine field conditions · more intents where they
+serve the workflow.
+
+## Repository
+
+```
+app/server   observation schema, decision engine, orchestrator, HTTP server
+app/web      the decision interface (one screen, zero dependencies)
+miner        miner YAML, normalization service, validation tooling
+packages     Telegraph client, x402 boundary, evidence layer
+docs         research, architecture, miner, evidence, demo
+tests        271 tests
+```
+
+Start with [`docs/engineering-rules.md`](docs/engineering-rules.md), then
 [`docs/telegraph-research.md`](docs/telegraph-research.md).

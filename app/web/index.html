@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field Integrity Sentinel</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#121820; --panel-2:#161e28; --line:#22303f;
+    --text:#e6edf3; --dim:#8b9bb0; --faint:#5b6b7f;
+    --ok:#3fb950; --warn:#d29922; --bad:#f85149; --accent:#58a6ff;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+  .banner{background:var(--bad);color:#fff;text-align:center;padding:.5rem;font-weight:700;
+    letter-spacing:.04em;font-size:.82rem}
+  header{border-bottom:1px solid var(--line);padding:1rem 1.5rem;display:flex;
+    align-items:baseline;gap:.75rem;flex-wrap:wrap}
+  header h1{margin:0;font-size:1.05rem;letter-spacing:.02em}
+  header .sub{color:var(--dim);font-size:.82rem}
+  header .node{margin-left:auto;color:var(--faint);font:.72rem/1 var(--mono)}
+  main{max-width:1180px;margin:0 auto;padding:1.5rem;display:grid;
+    grid-template-columns:340px 1fr;gap:1.5rem;align-items:start}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1.1rem}
+  .panel h2{margin:0 0 .9rem;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  label{display:block;font-size:.74rem;color:var(--dim);margin:.7rem 0 .25rem;letter-spacing:.04em}
+  input,select{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);
+    border-radius:6px;padding:.5rem .6rem;font:14px var(--mono)}
+  input:focus,select:focus{outline:none;border-color:var(--accent)}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+  button.primary{width:100%;margin-top:1.1rem;padding:.85rem;border:0;border-radius:8px;
+    background:var(--accent);color:#04101f;font-weight:800;font-size:.9rem;letter-spacing:.06em;cursor:pointer}
+  button.primary:disabled{opacity:.5;cursor:not-allowed}
+  .presets{display:flex;gap:.4rem;margin-top:.7rem;flex-wrap:wrap}
+  .presets button{flex:1;background:var(--panel-2);border:1px solid var(--line);color:var(--dim);
+    border-radius:6px;padding:.4rem;font-size:.7rem;cursor:pointer}
+  .presets button:hover{color:var(--text);border-color:var(--accent)}
+
+  .pipeline{display:flex;align-items:center;gap:.4rem;margin-bottom:1.2rem;flex-wrap:wrap}
+  .step{flex:1;min-width:88px;text-align:center;padding:.55rem .3rem;border:1px solid var(--line);
+    border-radius:7px;background:var(--panel);font-size:.66rem;letter-spacing:.06em;
+    text-transform:uppercase;color:var(--faint);transition:.25s}
+  .step.active{color:var(--accent);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+  .step.done{color:var(--ok);border-color:#1d4429}
+  .step.failed{color:var(--bad);border-color:#5c2020}
+  .arrow{color:var(--faint);font-size:.8rem}
+
+  .verdict{border-radius:10px;padding:1.4rem;border:1px solid var(--line);background:var(--panel);margin-bottom:1.1rem}
+  .verdict .state{font-size:1.6rem;font-weight:800;letter-spacing:.03em;margin:0 0 .3rem}
+  .verdict .action{font:.78rem var(--mono);letter-spacing:.1em;text-transform:uppercase;
+    padding:.25rem .55rem;border-radius:5px;display:inline-block;margin-bottom:.7rem}
+  .verdict .headline{color:var(--text);font-size:.95rem;margin:0}
+  .verdict .rule{color:var(--faint);font:.72rem var(--mono);margin-top:.6rem}
+  .v-ok{border-color:#1d4429;background:linear-gradient(180deg,#0f1f14,var(--panel))}
+  .v-ok .state{color:var(--ok)} .v-ok .action{background:#12341c;color:var(--ok)}
+  .v-bad{border-color:#5c2020;background:linear-gradient(180deg,#20100f,var(--panel))}
+  .v-bad .state{color:var(--bad)} .v-bad .action{background:#3a1414;color:var(--bad)}
+  .v-warn{border-color:#5c4413;background:linear-gradient(180deg,#1f1a0c,var(--panel))}
+  .v-warn .state{color:var(--warn)} .v-warn .action{background:#3a2d0c;color:var(--warn)}
+
+  .providers{display:grid;grid-template-columns:1fr 1fr;gap:.9rem;margin-bottom:1.1rem}
+  @media(max-width:640px){.providers{grid-template-columns:1fr}}
+  .prov{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:.9rem}
+  .prov.dead{border-color:#5c2020}
+  .prov .tag{font:.62rem var(--mono);letter-spacing:.1em;color:var(--faint);text-transform:uppercase}
+  .prov .name{font:.86rem var(--mono);color:var(--accent);margin:.2rem 0 .6rem;word-break:break-all}
+  .prov .cond{font-size:1.15rem;font-weight:700;margin-bottom:.35rem}
+  .prov .meta{color:var(--dim);font-size:.78rem}
+  .prov .err{color:var(--bad);font-size:.8rem}
+  .prov .hash{font:.64rem var(--mono);color:var(--faint);margin-top:.55rem;word-break:break-all}
+  .spinner{display:inline-block;width:11px;height:11px;border:2px solid var(--line);
+    border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  table{width:100%;border-collapse:collapse;font-size:.82rem}
+  td{padding:.42rem 0;border-bottom:1px solid var(--line);vertical-align:top}
+  td:first-child{color:var(--dim);width:46%}
+  .chk{display:flex;gap:.5rem;padding:.4rem 0;border-bottom:1px solid var(--line);font-size:.82rem}
+  .chk .mark{width:14px;flex:none;font-weight:700}
+  .chk.pass .mark{color:var(--ok)} .chk.fail .mark{color:var(--bad)}
+  .chk .detail{color:var(--faint);font:.72rem var(--mono);margin-top:.15rem}
+  details{margin-top:.9rem} summary{cursor:pointer;color:var(--dim);font-size:.78rem}
+  pre{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.7rem;
+    overflow:auto;font:.7rem var(--mono);color:var(--dim);max-height:280px}
+  .empty{color:var(--faint);text-align:center;padding:3rem 1rem;font-size:.88rem}
+  .err-box{border:1px solid #5c2020;background:#1a0f0f;border-radius:9px;padding:1.1rem}
+  .err-box h3{margin:0 0 .4rem;color:var(--bad);font-size:.95rem}
+  .err-box p{margin:.2rem 0;color:var(--dim);font-size:.85rem}
+</style>
+</head>
+<body>
+<div class="banner" id="stubBanner" hidden>⚠ STUB PROVIDERS — SYNTHETIC DATA, NOT LIVE TELEGRAPH</div>
+
+<header>
+  <h1>Field Integrity Sentinel</h1>
+  <span class="sub">Corroborate a field report against independent Telegraph intelligence before acting on it</span>
+  <span class="node" id="nodeInfo"></span>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Field Report</h2>
+    <label for="site">Site</label>
+    <input id="site" value="Field Site A">
+    <div class="row">
+      <div><label for="lat">Latitude</label><input id="lat" value="17.385"></div>
+      <div><label for="lon">Longitude</label><input id="lon" value="78.4867"></div>
+    </div>
+    <label for="cond">Observed condition</label>
+    <input id="cond" value="Heavy rain">
+    <label for="at">Observed at (UTC)</label>
+    <input id="at">
+    <label for="src">Source</label>
+    <select id="src">
+      <option value="field_operator">field_operator</option>
+      <option value="sensor">sensor</option>
+      <option value="imported">imported</option>
+    </select>
+    <button class="primary" id="go">VERIFY FIELD CONDITION</button>
+    <div class="presets">
+      <button data-lon="78.4867">Agreeing</button>
+      <button data-lon="-3.7038">Conflicting</button>
+      <button data-lon="139.6503">Degraded</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="pipeline">
+      <div class="step" id="s1">Field report</div><span class="arrow">→</span>
+      <div class="step" id="s2">Telegraph</div><span class="arrow">→</span>
+      <div class="step" id="s3">Providers</div><span class="arrow">→</span>
+      <div class="step" id="s4">Corroboration</div><span class="arrow">→</span>
+      <div class="step" id="s5">Decision</div>
+    </div>
+    <div id="out"><div class="panel"><div class="empty">Submit a field report to begin.</div></div></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+$("at").value = new Date().toISOString().slice(0, 16);
+
+fetch("/api/health").then(r => r.json()).then(h => {
+  $("nodeInfo").textContent = h.node;
+  if (h.stub) $("stubBanner").hidden = false;
+}).catch(() => {});
+
+document.querySelectorAll(".presets button").forEach(b =>
+  b.onclick = () => { $("lon").value = b.dataset.lon; $("go").click(); });
+
+const steps = ["s1","s2","s3","s4","s5"];
+const setSteps = (activeIdx, failedIdx = -1) => steps.forEach((id, i) => {
+  const el = $(id);
+  el.className = "step" + (i === failedIdx ? " failed" : i < activeIdx ? " done" : i === activeIdx ? " active" : "");
+});
+
+const VERDICT = {
+  CORROBORATED:         { cls: "v-ok",   action: "Allow",                 label: "CORROBORATED" },
+  CONFLICT:             { cls: "v-bad",  action: "Block · Re-verify",     label: "SIGNAL CONFLICT" },
+  INSUFFICIENT_EVIDENCE:{ cls: "v-warn", action: "Do not act",            label: "INSUFFICIENT EVIDENCE" },
+};
+
+function providerCard(p, a) {
+  const s = (a.providers || []).find(x => x.provider === p.slug) || {};
+  if (!p.ok) return `<div class="prov dead"><div class="tag">Telegraph miner</div>
+    <div class="name">${esc(p.slug)}</div><div class="err">✕ ${esc(p.error_code)}</div>
+    <div class="meta">${esc(p.error_message)}</div>
+    <div class="hash">No signal — counted as missing evidence, never as agreement.</div></div>`;
+  return `<div class="prov"><div class="tag">Telegraph miner · id ${esc(p.minerId)}</div>
+    <div class="name">${esc(p.slug)}</div>
+    <div class="cond">${esc(s.condition_text ?? "—")}</div>
+    <div class="meta">${s.temperature_c ?? "—"} °C · classified ${esc(s.condition_class ?? "—")}</div>
+    <div class="meta">${p.latency_ms ?? "—"} ms${p.cost_usd != null ? " · $" + p.cost_usd : ""}</div>
+    ${p.signal_hash ? `<div class="hash">signal ${esc(p.signal_hash)}</div>` : ""}</div>`;
+}
+
+function render(data) {
+  const a = data.assessment, v = VERDICT[a.state];
+  setSteps(5);
+  $("out").innerHTML = `
+    <div class="verdict ${v.cls}">
+      <div class="state">${v.label}</div>
+      <div class="action">${v.action}</div>
+      <p class="headline">${esc(a.headline)}</p>
+      <div class="rule">rule: ${esc(a.deciding_rule)} · run ${esc(data.run_id).slice(0,8)} · ${data.total_latency_ms} ms</div>
+    </div>
+    <div class="providers">${data.providers.map(p => providerCard(p, a)).join("")}</div>
+    <div class="panel">
+      <h2>Why</h2>
+      ${a.checks.map(c => `<div class="chk ${c.passed ? "pass" : "fail"}">
+        <span class="mark">${c.passed ? "✓" : "✕"}</span>
+        <span>${esc(c.name)}<div class="detail">${esc(c.detail)}</div></span></div>`).join("")}
+      <details><summary>Field report as assessed</summary>
+        <table>
+          <tr><td>Site</td><td>${esc(a.observation.site)}</td></tr>
+          <tr><td>Reported</td><td>${esc(a.observation.reported)}</td></tr>
+          <tr><td>Classified as</td><td>${esc(a.observation.reported_class)} (${esc(a.observation.reported_intensity)})</td></tr>
+          <tr><td>Age</td><td>${a.observation.age_minutes} min</td></tr>
+          <tr><td>Intent</td><td>WEATHER_CHECK</td></tr>
+        </table>
+      </details>
+      <details><summary>Evidence record</summary><pre>${esc(JSON.stringify(data.evidence, null, 1))}</pre></details>
+    </div>`;
+}
+
+function renderError(status, body) {
+  setSteps(1, 1);
+  const unreachable = status === 503;
+  $("out").innerHTML = `<div class="err-box">
+    <h3>${unreachable ? "Telegraph could not be reached" : esc(body.error || "Request failed")}</h3>
+    <p>${esc(body.message || "")}</p>
+    ${unreachable ? `<p><strong>No assessment was produced.</strong> An unreachable network is
+       missing evidence — it is never rendered as agreement or as a decision.</p>` : ""}
+    ${body.field ? `<p>Field: <code>${esc(body.field)}</code></p>` : ""}
+  </div>`;
+}
+
+$("go").onclick = async () => {
+  const btn = $("go");
+  btn.disabled = true;
+  btn.textContent = "VERIFYING…";
+  setSteps(1);
+  $("out").innerHTML = `<div class="panel"><div class="empty">
+    <span class="spinner"></span> Querying Telegraph miners concurrently…</div></div>`;
+  setTimeout(() => setSteps(2), 200);
+
+  const observed = $("at").value;
+  const body = {
+    site: $("site").value, latitude: Number($("lat").value), longitude: Number($("lon").value),
+    observed_condition: $("cond").value, source: $("src").value,
+    observed_at: observed ? new Date(observed + (observed.length === 16 ? ":00Z" : "")).toISOString()
+                          : new Date().toISOString(),
+  };
+  try {
+    const res = await fetch("/api/verify", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    res.ok ? render(data) : renderError(res.status, data);
+  } catch (e) {
+    renderError(0, { error: "NETWORK", message: String(e) });
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "VERIFY FIELD CONDITION";
+  }
+};
+</script>
+</body>
+</html>

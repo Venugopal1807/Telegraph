@@ -15,10 +15,13 @@
     "typecheck": "tsc --noEmit",
     "miner:serve": "tsx miner/service/src/server.ts",
     "miner:eval": "tsx investigation/eval-harness.ts",
-    "miner:regcheck": "tsx miner/tools/registration-check.ts"
+    "miner:regcheck": "tsx miner/tools/registration-check.ts",
+    "app": "tsx app/server/src/app.ts",
+    "app:stub": "SENTINEL_STUB=1 tsx app/server/src/app.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "playwright-core": "^1.62.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^4.1.11"
