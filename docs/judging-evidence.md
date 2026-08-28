@@ -87,13 +87,16 @@ recorded here rather than obscured.
 
 | Metric | Value | Status |
 |---|---|---|
-| Tests | **271 passing**, 5 files | **[VERIFIED]** `npm test` |
+| Tests | **277 passing**, 5 files | **[VERIFIED]** `npm test` |
 | Typecheck | clean, strict | **[VERIFIED]** `npm run typecheck` |
 | `npm audit` | 0 vulnerabilities | **[VERIFIED]** |
 | Runtime dependencies | 2 (`ethers`, `yaml`) | **[VERIFIED]** |
 | Secret scan | no keys, `.env` gitignored | **[VERIFIED]** |
 | Miner preflight against a live service | PASS | **[VERIFIED]** local instance |
 | Registration readiness | **NOT READY**, 3 blockers | **[VERIFIED]** `npm run miner:regcheck` |
+| Chain consistency audit | **41 of 42 checks pass** | **[VERIFIED]** `npm run miner:audit` — the one failure is the placeholder `base_url` |
+| Production build | compiles, runs under `NODE_ENV=production` | **[VERIFIED]** built server served a real request with zero devDependencies |
+| Stub blocked in production | process throws at startup | **[VERIFIED]** `SENTINEL_STUB=1` + `NODE_ENV=production` refuses to boot |
 
 ### Safety invariants, each covered by a test
 
@@ -105,6 +108,7 @@ recorded here rather than obscured.
    double-charging and a changed verdict.
 4. User-facing text never claims proof or truth.
 5. Evidence redaction strips secrets by key name **and** value shape.
+6. Synthetic providers cannot reach production — the process refuses to start.
 
 ### Bugs the tests caught, that would have reached the live path
 
@@ -114,6 +118,9 @@ recorded here rather than obscured.
 - Preflight assumed a root-level `latitude`; our response nests it under `location`.
 - `"never Kelvin"` appeared in a units description — naming a wrong unit beside
   unit fields is exactly what cost `openweathermap` its epoch.
+- The service started via `tsx`, a **devDependency**. Any host setting
+  `NODE_ENV=production` skips devDependencies, so the start command would have
+  died on boot — a failure that only appears in production. Now compiled.
 
 ---
 
@@ -152,6 +159,20 @@ require the network.
    revenue-earning miner is a judgement call that has not been made.
 6. **The stub is development-only.** It requires `SENTINEL_STUB=1`, prefixes
    every slug `STUB-`, and banners every screen. It is never the demo path.
+
+## Blocked, not merely unmeasured
+
+Separating the two matters. These are **[BLOCKED]** by the environment, not by
+missing work:
+
+| Blocked | Evidence |
+|---|---|
+| Deployment | No CLI installed, no stored credentials, and `api.render.com` / `api.fly.io` / `api.vercel.com` / `api.railway.app` / `api.netlify.com` / `api.cloudflare.com` all return `http=000` |
+| Live Telegraph | `devnode.telegraphprotocol.com` → `403 host_not_allowed` |
+| Live Open-Meteo | `api.open-meteo.com` → `403 host_not_allowed` |
+| On-chain reads | `sepolia.base.org` → `403 host_not_allowed` |
+
+Everything that does not depend on those is done and verified.
 
 ## To convert [NOT MEASURED] into [VERIFIED]
 
